@@ -252,7 +252,7 @@ func cmdDaemon() error {
 				last = StatusOnline
 			}
 		} else if st == StatusNoNetwork {
-			sleep = 5 * time.Second
+			sleep = min(interval, 5*time.Second)
 		}
 		time.Sleep(sleep)
 	}

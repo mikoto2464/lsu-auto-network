@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -68,8 +69,10 @@ func NewClient() *Client {
 	}}
 }
 
-func (c *Client) get(u string) (*http.Response, string, error) {
-	req, _ := http.NewRequest("GET", u, nil)
+func (c *Client) get(u string, timeout time.Duration) (*http.Response, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", u, nil)
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -81,21 +84,25 @@ func (c *Client) get(u string) (*http.Response, string, error) {
 }
 
 // Check 检测当前网络状态；需要登录时返回认证页的 queryString
+// checkTimeout 状态检测单个请求的超时，检测要快，登录请求仍使用 8 秒超时
+const checkTimeout = 2 * time.Second
+
+// Check 检测当前网络状态；需要登录时返回认证页的 queryString。
+// 先查外网（在线时一个请求就能确认，通常几十毫秒），失败才去访问认证网关。
 func (c *Client) Check() (Status, string) {
-	resp, body, err := c.get(probeURL)
-	if err == nil {
-		target := body + " " + resp.Header.Get("Location")
-		if m := portalLinkRegexp.FindStringSubmatch(target); m != nil {
-			return StatusNeedLogin, m[1]
-		}
-	}
-	resp, _, err = c.get(internetCheckURL)
+	resp, _, err := c.get(internetCheckURL, checkTimeout)
 	if err == nil && resp.StatusCode == http.StatusNoContent {
 		return StatusOnline, ""
 	}
 	if err == nil {
-		// 有响应但不是 204，可能被劫持到了别的地址
+		// 有响应但不是 204，可能被网关劫持
 		if m := portalLinkRegexp.FindStringSubmatch(resp.Header.Get("Location")); m != nil {
+			return StatusNeedLogin, m[1]
+		}
+	}
+	resp, body, err := c.get(probeURL, checkTimeout)
+	if err == nil {
+		if m := portalLinkRegexp.FindStringSubmatch(body + " " + resp.Header.Get("Location")); m != nil {
 			return StatusNeedLogin, m[1]
 		}
 	}
