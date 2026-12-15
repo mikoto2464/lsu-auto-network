@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,9 +40,29 @@ type Client struct {
 	http *http.Client
 }
 
+// 学校认证服务器只支持 RSA 密钥交换的旧套件（TLS_RSA_WITH_AES_128_CBC_SHA/SHA256），
+// Go 1.22 起默认不再启用这些套件，需要显式加入，否则握手失败。证书校验保持开启。
+func portalTLSConfig() *tls.Config {
+	var suites []uint16
+	for _, cs := range tls.CipherSuites() {
+		suites = append(suites, cs.ID)
+	}
+	suites = append(suites,
+		tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
+		tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+		tls.TLS_RSA_WITH_AES_128_CBC_SHA256,
+		tls.TLS_RSA_WITH_AES_128_CBC_SHA,
+		tls.TLS_RSA_WITH_AES_256_CBC_SHA,
+	)
+	return &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: suites}
+}
+
 func NewClient() *Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = portalTLSConfig()
 	return &Client{http: &http.Client{
-		Timeout: 8 * time.Second,
+		Transport: tr,
+		Timeout:   8 * time.Second,
 		// 不自动跟随跳转，方便识别网关劫持
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
