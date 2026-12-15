@@ -1,0 +1,13 @@
+# 抓包文件含个人信息，切勿提交
+*.har
+# 本地配置（含密码）
+config.json
+*.log
+# IDE / 环境
+.idea/
+.venv/
+.vscode/
+# 构建产物
+dist/
+lsu-net
+lsu-net.exe
