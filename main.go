@@ -174,6 +174,8 @@ func cmdLogin(wait int) error {
 			}
 			log.Printf("登录成功（%s，%s）", cfg.Username, cfg.Service)
 			return nil
+		case StatusOffCampus:
+			return ErrOffCampus
 		}
 		if time.Now().After(deadline) {
 			return ErrNoNetwork
@@ -188,6 +190,8 @@ func cmdStatus() error {
 		fmt.Println("在线：可以访问互联网")
 	case StatusNeedLogin:
 		fmt.Println("未登录：已连接校园网，需要认证")
+	case StatusOffCampus:
+		fmt.Println("非校园网环境：不进行探测和认证")
 	default:
 		fmt.Println("网络不可用")
 	}
@@ -232,6 +236,8 @@ func cmdDaemon() error {
 				log.Println("状态: 需要认证")
 			case StatusNoNetwork:
 				log.Println("状态: 网络不可用，等待中")
+			case StatusOffCampus:
+				log.Println("状态: 非校园网环境，暂停探测")
 			}
 			last = st
 		}
@@ -253,6 +259,8 @@ func cmdDaemon() error {
 			}
 		} else if st == StatusNoNetwork {
 			sleep = min(interval, 5*time.Second)
+		} else if st == StatusOffCampus {
+			sleep = max(interval, 10*time.Second)
 		}
 		time.Sleep(sleep)
 	}

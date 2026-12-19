@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -20,12 +21,14 @@ const (
 	probeURL = "http://123.123.123.123/"
 	// 外网连通性检测地址（返回 204）
 	internetCheckURL = "http://connect.rom.miui.com/generate_204"
-	portalBase       = "https://login.lsu.edu.cn:8443/eportal/"
+	portalHost       = "login.lsu.edu.cn"
+	portalBase       = "https://" + portalHost + ":8443/eportal/"
 	userAgent        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 )
 
 var (
 	ErrNoNetwork     = errors.New("网络不可用（未连接校园网或网卡尚未就绪）")
+	ErrOffCampus     = errors.New("当前不在校园网环境，不进行认证")
 	portalLinkRegexp = regexp.MustCompile(`https?://[^'"\s]+/eportal/index\.jsp\?([^'"\s]+)`)
 )
 
@@ -35,6 +38,7 @@ const (
 	StatusOnline    Status = iota // 已可访问外网
 	StatusNeedLogin               // 被认证网关拦截
 	StatusNoNetwork               // 网络不可达
+	StatusOffCampus               // 非校园网环境，不探测也不登录
 )
 
 type Client struct {
@@ -83,13 +87,39 @@ func (c *Client) get(u string, timeout time.Duration) (*http.Response, string, e
 	return resp, string(b), nil
 }
 
-// Check 检测当前网络状态；需要登录时返回认证页的 queryString
 // checkTimeout 状态检测单个请求的超时，检测要快，登录请求仍使用 8 秒超时
 const checkTimeout = 2 * time.Second
 
+// onCampus 通过解析认证服务器域名判断是否处于校园网：校内 DNS 会解析到内网地址，
+// 校外解析失败或得到公网地址。DNS 本身不可用时返回 ok=false（网络尚未就绪）。
+func onCampus() (campus, ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, portalHost)
+	if err != nil {
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return false, true // 域名在当前网络不存在，肯定不是校园网
+		}
+		return false, false
+	}
+	for _, a := range addrs {
+		if a.IP.IsPrivate() {
+			return true, true
+		}
+	}
+	return false, true
+}
+
 // Check 检测当前网络状态；需要登录时返回认证页的 queryString。
-// 先查外网（在线时一个请求就能确认，通常几十毫秒），失败才去访问认证网关。
+// 先确认处于校园网（非校园网直接返回，不发起任何探测），
+// 再查外网（在线时一个请求就能确认，通常几十毫秒），失败才去访问认证网关。
 func (c *Client) Check() (Status, string) {
+	if campus, ok := onCampus(); !ok {
+		return StatusNoNetwork, ""
+	} else if !campus {
+		return StatusOffCampus, ""
+	}
 	resp, _, err := c.get(internetCheckURL, checkTimeout)
 	if err == nil && resp.StatusCode == http.StatusNoContent {
 		return StatusOnline, ""

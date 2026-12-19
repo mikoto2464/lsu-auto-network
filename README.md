@@ -80,6 +80,8 @@ lsu-net uninstall       移除开机自启
 `service` 可选：`移动`、`电信`、`联通`、`default`（教学与办公/教职工）、`xiaonei`（仅校内网）。
 `interval` 是常驻模式下检测掉线的间隔秒数（默认 30，最小 1）。在线时每次检测只发一个很小的请求，通常几十毫秒完成。
 
+不在校园网时（`login.lsu.edu.cn` 无法解析到校内地址，例如在家、宿舍外或使用其他 Wi-Fi），程序不会发起任何探测和登录请求，只每隔至少 10 秒检查一次是否回到了校园网。
+
 守护模式的日志写在配置文件同目录下的 `lsu-net.log`。
 
 ## 卸载
@@ -88,6 +90,7 @@ lsu-net uninstall       移除开机自启
 
 ## 原理
 
+0. 解析 `login.lsu.edu.cn`，只有解析到内网地址（说明在校园网内）才继续，否则什么也不做
 1. 访问 `http://123.123.123.123/`：未认证时网关会返回跳转到 `login.lsu.edu.cn:8443/eportal/index.jsp?...` 的脚本，从中取出 `queryString`
 2. `POST InterFace.do?method=pageInfo` 获取 RSA 公钥
 3. 按认证页 `AuthInterFace.js` 的逻辑，把 `密码>mac` 反转后用 RSA（无填充）加密
